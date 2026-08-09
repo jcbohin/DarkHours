@@ -8,6 +8,7 @@ export interface NightQuery {
   weather: boolean
   targets: boolean
   satellites: boolean
+  obsMode?: string
 }
 
 /** Raised for any non-2xx response; `message` is the API's detail when present. */
@@ -28,6 +29,7 @@ function buildQuery(q: NightQuery): string {
   if (q.date) p.set('date', q.date)
   p.set('weather', String(q.weather))
   p.set('targets', String(q.targets))
+  if (q.obsMode) p.set('obs_mode', q.obsMode)
   p.set('satellites', String(q.satellites))
   return p.toString()
 }

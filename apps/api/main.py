@@ -253,8 +253,8 @@ def night(
     targets: bool = False,
     satellites: bool = False,
     date_only: bool = Query(False, description="Omit location-keyed fields (light_pollution/bortle_score/light_dome) the client already has from a prior full fetch for this location"),
+    obs_mode: str | None = Query(None, pattern=r"^(astrophotography|telescope|binoculars|naked_eye)$", description="Observation mode filter; None = no filtering"),
 ):
-    """Single-night report for a location/date (mirrors the CLI single-night path)."""
     la, lo, disp, tz = _resolve(location, lat, lon)
     target = _parse_date(date)
     try:

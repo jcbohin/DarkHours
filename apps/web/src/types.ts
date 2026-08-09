@@ -1,6 +1,8 @@
 // Shapes mirror apps/api/serializers.py (night_report_to_dict). Only the fields
 // the SPA renders are typed; the API may include more (we ignore the rest).
 
+export type ObservationMode = 'astrophotography' | 'telescope' | 'binoculars' | 'naked_eye'
+
 export interface SkyEvent {
   time: string // ISO 8601
   label: string
@@ -45,8 +47,9 @@ export interface TargetWindow {
   // computed and negligible; null/absent = geometry unavailable or pre-field
   // cached report (fall back to the local mirror via resolveMoonSeverity).
   moon_wash_severity?: 'none' | 'minor' | 'moderate' | 'severe' | null
-  photo_cutoff: string | null   // last moment viable for astrophotography
-  visual_cutoff: string | null  // last moment viable for visual observation
+  cutoffs: Record<ObservationMode, string | null>  // per-mode cutoff datetimes
+  photo_cutoff: string | null   // deprecated: use cutoffs.astrophotography
+  visual_cutoff: string | null  // deprecated: use cutoffs.telescope
   // Phase 1: Condition Vectors
   effective_start: string | null    // MCVI lower bound (condition-gated window start)
   effective_end: string | null      // MCVI upper bound (condition-gated window end)

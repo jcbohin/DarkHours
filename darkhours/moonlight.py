@@ -116,6 +116,47 @@ PLANET_VISUAL_OFFSET = 10.0
 MW_PHOTO_SB_CONTRAST  = 1.5
 MW_VISUAL_SB_CONTRAST = 1.0
 
+# ── Observation mode constants ──────────────────────────────────────────────────
+
+# Surface-brightness contrasts (mag/arcsec²) for extended objects per mode.
+# Calibration: at a Bortle 1 site (SQM 22.0), a SB 17 target has 5 mag contrast.
+# Each mode's contrast represents how much brighter the target must be than the sky.
+BINOCULAR_SB_CONTRAST  = 1.0   # 10×50 binoculars: ~1 mag headroom on sky
+NAKED_EYE_SB_CONTRAST  = 0.0   # naked eye: object must be brighter than the sky
+
+# Compact-object magnitude offsets per mode (integrated mag scale).
+# Calibrated against real-world limits:
+#   Naked eye: M13 (mag 5.8) invisible from Bortle 5+ (SQM 20.5 → lm ≈ 5.5)
+#   Binoculars 10×50: M13 visible up to SQM ~19 (offset ≈ 9.0)
+BINOCULAR_COMPACT_OFFSET = 9.0   # M13 (mag 5.8) visible in 10×50 up to SQM ~19
+NAKED_EYE_COMPACT_OFFSET = 7.0   # M31 (mag 3.4) visible naked-eye up to SQM ~18
+
+# Mapping mode → (sb_contrast, compact_offset)
+OBSERVATION_MODES: dict[str, tuple[float, float]] = {
+    "astrophotography": (PHOTO_SB_CONTRAST,  COMPACT_PHOTO_OFFSET),
+    "telescope":        (VISUAL_SB_CONTRAST, COMPACT_VISUAL_OFFSET),
+    "binoculars":       (BINOCULAR_SB_CONTRAST, BINOCULAR_COMPACT_OFFSET),
+    "naked_eye":        (NAKED_EYE_SB_CONTRAST, NAKED_EYE_COMPACT_OFFSET),
+}
+
+# Planet magnitude offsets per mode (point-source-like, more lenient than clusters).
+# Bright planets (Venus–Saturn) pass at any Bortle class in all modes.
+PLANET_OFFSETS: dict[str, float] = {
+    "astrophotography": PLANET_PHOTO_OFFSET,   # 12.0
+    "telescope":        PLANET_VISUAL_OFFSET,  # 10.0
+    "binoculars":       8.0,                   # Uranus/Neptune inaccessible in 10×50
+    "naked_eye":        6.0,                   # all bright planets visible naked-eye
+}
+
+# Milky Way band surface-brightness contrasts per mode.
+# Wide-field MW needs less contrast than telescope DSO work.
+MW_SB_CONTRASTS: dict[str, float] = {
+    "astrophotography": MW_PHOTO_SB_CONTRAST,   # 1.5
+    "telescope":        MW_VISUAL_SB_CONTRAST,  # 1.0
+    "binoculars":       0.5,                    # MW easy in 10×50
+    "naked_eye":        0.0,                    # MW visible if SQM > sky background
+}
+
 
 def _pathlength(alt_deg: float) -> float:
     """

@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import type { NightReport, TargetWindow, VisibleTarget, WeatherPoint } from '../types'
+import type { NightReport, ObservationMode, TargetWindow, VisibleTarget, WeatherPoint } from '../types'
 import { formatTime, formatDayTime, cardinal, rateConditions, scoreBand, resolveMoonSeverity, moonUpAt, showAodAmplifyTip, AOD_AMPLIFY_TIP_COPY } from '../format'
 import { InfoTip } from '../shared'
 import { WmoIcon } from './icons'
@@ -120,6 +120,38 @@ export function skyClass(sky: string): string {
   const moonWashMatch = sky.match(/^Moon wash: (minor|moderate|severe)$/)
   if (moonWashMatch) return `tg-sky-moon-wash-${moonWashMatch[1]}`
   return `tg-sky-${sky.replace(/ /g, '-').toLowerCase()}`
+}
+
+// ── Observation mode helpers ──────────────────────────────────────────────────
+
+const MODE_ORDER: ObservationMode[] = ['astrophotography', 'telescope', 'binoculars', 'naked_eye']
+const MODE_LABELS: Record<ObservationMode, string> = {
+  astrophotography: 'Astrophoto',
+  telescope: 'Télescope',
+  binoculars: 'Jumelles',
+  naked_eye: 'Œil nu',
+}
+
+/** Schaefer NELM from SQM (mag/arcsec²). */
+function nelmFromSqm(sqm: number): number {
+  return 7.93 - 5.0 * Math.log10(Math.pow(10, 4.316 - sqm / 5.0) + 1.0)
+}
+
+/** Check if a target is visible in the given observation mode. */
+function isVisibleInMode(t: VisibleTarget, mode: ObservationMode): { visible: boolean; note: string | null } {
+  if (mode === 'astrophotography' || mode === 'telescope') return { visible: true, note: null }
+  if (mode === 'binoculars') {
+    const size = t.angular_size_arcmin
+    if (size != null && size <= 30) return { visible: false, note: 'Trop petite pour des jumelles' }
+    return { visible: true, note: null }
+  }
+  if (mode === 'naked_eye') {
+    if (t.type === 'planet') return { visible: true, note: null }
+    const mag = t.magnitude
+    if (mag != null && mag >= 7) return { visible: false, note: "Trop faible à l'œil nu" }
+    return { visible: true, note: null }
+  }
+  return { visible: true, note: null }
 }
 
 export function MeteorShowerCard({ target, zhr, report }: {
@@ -348,6 +380,11 @@ export function TargetsTable({ targets, report }: { targets: VisibleTarget[]; re
   // Blocked targets collapse to one summary row by default — on a bad night a
   // wall of identical "Clouded out" rows is noise, not signal.
   const [showBlocked, setShowBlocked] = useState(false)
+  const [obsMode, setObsMode] = useState<ObservationMode>('astrophotography')
+
+  // Compute NELM from report SQM for mode-specific info
+  const sqm = report.light_pollution?.sqm ?? report.ground_sqm ?? null
+  const nelm = sqm != null ? nelmFromSqm(sqm) : null
 
   // Milky Way + meteor showers rendered separately as cards; rest filtered to prime prominent
   const allPrime = targets
@@ -355,8 +392,16 @@ export function TargetsTable({ targets, report }: { targets: VisibleTarget[]; re
     .filter(t => isPrime(t, report.dark_intervals))
     .filter(t => (t.landscape_suitability ?? 'prominent') === 'prominent')
 
-  const viable   = allPrime.filter(t => t.viability !== 'blocked')
-  const unviable = allPrime.filter(t => t.viability === 'blocked')
+  // Mode-specific visibility filter (only for naked_eye and binoculars)
+  const modeFiltered = (obsMode === 'binoculars' || obsMode === 'naked_eye')
+    ? allPrime.filter(t => !isVisibleInMode(t, obsMode).visible)
+    : []
+  const modeOk = (obsMode === 'binoculars' || obsMode === 'naked_eye')
+    ? allPrime.filter(t => isVisibleInMode(t, obsMode).visible)
+    : allPrime
+
+  const viable   = modeOk.filter(t => t.viability !== 'blocked')
+  const unviable = modeOk.filter(t => t.viability === 'blocked')
 
   if (allPrime.length === 0) return null
 
@@ -407,10 +452,11 @@ export function TargetsTable({ targets, report }: { targets: VisibleTarget[]; re
     const name      = t.type === 'meteor_shower' ? `${t.name} Meteor Shower` : t.name
     const sizeLabel = moonScaleLabel(t.angular_size_arcmin)
 
-    // photo_cutoff clips both Peak and Window (mirrors CLI)
-    const hasClip = !!(w.photo_cutoff
-      && new Date(w.photo_cutoff) > new Date(w.start)
-      && new Date(w.photo_cutoff) < new Date(w.end))
+    // Mode-specific cutoff clips both Peak and Window (mirrors CLI)
+    const modeCutoff = w.cutoffs?.[obsMode] ?? null
+    const hasClip = !!(modeCutoff
+      && new Date(modeCutoff) > new Date(w.start)
+      && new Date(modeCutoff) < new Date(w.end))
 
     // Fixed-width helpers — each piece gets a min-width span so columns
     // stay consistent across rows regardless of digit count or direction length.
@@ -422,7 +468,7 @@ export function TargetsTable({ targets, report }: { targets: VisibleTarget[]; re
 
     const peakForSky = blocked
       ? null
-      : (w.best_time ?? (hasClip ? w.photo_cutoff! : w.peak_time))
+      : (w.best_time ?? (hasClip ? modeCutoff! : w.peak_time))
 
     // Conditions: weather icon and glow inline in Target cell
     const wxPt = peakForSky && !report.wx_no_data && !report.wx_pending
@@ -459,7 +505,7 @@ export function TargetsTable({ targets, report }: { targets: VisibleTarget[]; re
     // Peak cell: time · Alt · Az · Dir + sky badge when non-dark
     let peakJsx: React.ReactNode = '—'
     if (w.peak_time && w.peak_alt_deg != null) {
-      const effectiveBestTime = w.best_time ?? (hasClip ? w.photo_cutoff! : w.peak_time)
+      const effectiveBestTime = w.best_time ?? (hasClip ? modeCutoff! : w.peak_time)
       const effectiveBestAlt  = altAt(effectiveBestTime, w)
 
       const sky = peakForSky
@@ -512,19 +558,25 @@ export function TargetsTable({ targets, report }: { targets: VisibleTarget[]; re
     // Window: use effective_start/effective_end from condition vectors when available
     let winJsx: React.ReactNode = '—'
     if (w.peak_time) {
-      const rawEnd    = hasClip ? w.photo_cutoff! : w.end
+      const rawEnd    = hasClip ? modeCutoff! : w.end
       const effStart  = w.effective_start ?? w.start
       const effEnd    = w.effective_end   ?? rawEnd
       const effStartAlt = altAt(effStart, w)
       const effEndAlt   = altAt(effEnd, w)
       const isClipped = effStart > w.start || effEnd < rawEnd
 
-      // Visual-observation extension beyond photo_cutoff (preserved from original logic)
-      const visualExtJsx = hasClip && w.visual_cutoff ? (() => {
-        const extraMin = Math.round(
-          (new Date(w.visual_cutoff).getTime() - new Date(w.photo_cutoff!).getTime()) / 60000
-        )
-        return extraMin >= 10 ? <span className="tg-p"> +{extraMin}m visual</span> : null
+      // Mode-specific observation extension beyond the previous mode's cutoff
+      const obsModeIdx = MODE_ORDER.indexOf(obsMode)
+      const visualExtJsx = hasClip && obsModeIdx > 0 ? (() => {
+        const prevMode = MODE_ORDER[obsModeIdx - 1]
+        const prevCutoff = w.cutoffs?.[prevMode] ?? null
+        if (prevCutoff) {
+          const extraMin = Math.round(
+            (new Date(modeCutoff!).getTime() - new Date(prevCutoff).getTime()) / 60000
+          )
+          return extraMin >= 10 ? <span className="tg-p"> +{extraMin}m {MODE_LABELS[obsMode].toLowerCase()}</span> : null
+        }
+        return null
       })() : null
 
       winJsx = (
@@ -559,8 +611,48 @@ export function TargetsTable({ targets, report }: { targets: VisibleTarget[]; re
     )
   }
 
+  // ── Mode-specific contextual info ──────────────────────────────────────────
+  let modeInfo: string | null = null
+  if (nelm != null) {
+    if (obsMode === 'naked_eye') {
+      modeInfo = `NELM ${nelm.toFixed(1)} — ${allPrime.length} cibles`
+    } else if (obsMode === 'binoculars') {
+      modeInfo = `Mag limite ~${(nelm + 2.5).toFixed(1)} (10×50) — ${modeOk.length} cibles accessibles`
+    } else if (obsMode === 'telescope') {
+      modeInfo = `Mag limite ~${(nelm + 5.0).toFixed(1)} (200mm) — ${modeOk.length} cibles`
+    }
+  }
+
+  // ── Mode selector ──────────────────────────────────────────────────────────
+  const modeSelector = (
+    <div className="tg-mode-selector">
+      {MODE_ORDER.map(mode => (
+        <button
+          key={mode}
+          type="button"
+          className={`tg-mode-btn${obsMode === mode ? ' tg-mode-btn-active' : ''}`}
+          onClick={() => setObsMode(mode)}
+          title={MODE_LABELS[mode]}
+        >
+          {mode === 'astrophotography' ? (
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>
+          ) : mode === 'telescope' ? (
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 3L3 21M9 3l12 12M14.5 3L3 14.5"/><circle cx="12" cy="12" r="9"/></svg>
+          ) : mode === 'binoculars' ? (
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="8" cy="12" r="5"/><circle cx="16" cy="12" r="5"/><path d="M3 12h2M19 12h2"/></svg>
+          ) : (
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="3"/><path d="M12 2c-4 4-4 10 0 14M12 2c4 4 4 10 0 14M2 12h20"/></svg>
+          )}
+          <span className="tg-mode-label">{MODE_LABELS[mode]}</span>
+        </button>
+      ))}
+    </div>
+  )
+
   return (
     <div className="tg-table-wrap">
+     {modeSelector}
+     {modeInfo && <div className="tg-mode-info">{modeInfo}</div>}
       <table className="tg-table">
         <thead>
           <tr>
@@ -622,6 +714,16 @@ export function TargetsTable({ targets, report }: { targets: VisibleTarget[]; re
                 return renderTargetRow(row.target, row.key, true)
               })}
             </>
+          )}
+
+          {modeFiltered.length > 0 && (
+            <tr className="tg-unviable-hdr">
+              <td colSpan={4}>
+                {obsMode === 'binoculars'
+                  ? `${modeFiltered.length} cible${modeFiltered.length > 1 ? 's' : ''} trop petite${modeFiltered.length > 1 ? 's' : ''} pour des jumelles`
+                  : `${modeFiltered.length} cible${modeFiltered.length > 1 ? 's' : ''} trop faible${modeFiltered.length > 1 ? 's' : ''} à l'œil nu`}
+              </td>
+            </tr>
           )}
         </tbody>
       </table>

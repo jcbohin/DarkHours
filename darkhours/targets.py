@@ -69,8 +69,25 @@ class TargetWindow:
     moon_alt_at_peak_deg: float | None = None  # moon altitude at peak time (for K&S model)
     moon_wash_severity: "str | None" = None    # 'none'|'minor'|'moderate'|'severe' at peak (site SQM +
                                                  # AOD + slant path); None = peak geometry unavailable
-    photo_cutoff: "datetime | None" = None     # last sample where astrophotography is viable
-    visual_cutoff: "datetime | None" = None    # last sample where visual observation is viable
+    cutoffs: dict = field(default_factory=dict)  # {"astrophotography": "2026-08-09T23:15:00+00:00", …}
+
+    @property
+    def photo_cutoff(self) -> "datetime | None":
+        """Deprecated: use cutoffs['astrophotography']."""
+        return self.cutoffs.get("astrophotography")
+
+    @photo_cutoff.setter
+    def photo_cutoff(self, value: "datetime | None"):
+        self.cutoffs["astrophotography"] = value
+
+    @property
+    def visual_cutoff(self) -> "datetime | None":
+        """Deprecated: use cutoffs['telescope']."""
+        return self.cutoffs.get("telescope")
+
+    @visual_cutoff.setter
+    def visual_cutoff(self, value: "datetime | None"):
+        self.cutoffs["telescope"] = value
     photo_start: "datetime | None" = None      # first viable sample (set when moon delays window start)
     ks_computed: bool = False                  # True when K&S was run and the full window is viable
     # Phase 1: Condition Vectors (set by predictor._apply_condition_vectors)
@@ -511,69 +528,67 @@ def _compute_target(entry: dict, observer, eph, t_array, sample_dts: list,
         except Exception as e:
             log.debug("Moon sep/alt at peak failed for %r: %s", name, e)
 
-        # Per-sample photo/visual usability cutoffs.
-        # Iterate through each sample in this window and find the last one where
-        # the sky background (dark sky + K&S moon contribution) still provides
-        # enough contrast for the target.  We record the LAST usable sample so
-        # the cutoff datetime is inclusive — i.e. "last moment it was usable."
+        # Per-sample usability cutoffs for each observation mode.
+        # For each mode, iterate through every sample in this window and find
+        # the last one where the sky background still provides enough contrast.
         if has_catalog_data:
-            # Select per-type contrast / offset thresholds.
+            # Select per-type threshold sources.
             # SB-based (extended objects): need sky − target ≥ contrast headroom.
             # Mag-based (compact objects): need mag < sky − offset.
             if ttype == "milky_way":
-                photo_contrast  = _ml.MW_PHOTO_SB_CONTRAST
-                visual_contrast = _ml.MW_VISUAL_SB_CONTRAST
+                sb_contrasts   = _ml.MW_SB_CONTRASTS
+                compact_offsets = None  # MW always SB-based
             else:
-                photo_contrast  = _ml.PHOTO_SB_CONTRAST
-                visual_contrast = _ml.VISUAL_SB_CONTRAST
-
-            if ttype == "planet":
-                compact_photo  = _ml.PLANET_PHOTO_OFFSET
-                compact_visual = _ml.PLANET_VISUAL_OFFSET
-            else:
-                compact_photo  = _ml.COMPACT_PHOTO_OFFSET
-                compact_visual = _ml.COMPACT_VISUAL_OFFSET
+                sb_contrasts   = dict(_ml.OBSERVATION_MODES)
+                if ttype == "planet":
+                    compact_offsets = _ml.PLANET_OFFSETS
+                else:
+                    compact_offsets = {m: off for m, (_, off) in _ml.OBSERVATION_MODES.items()}
 
             win_indices = [i for i, dt in enumerate(obs_dts)
                            if window.start <= dt <= window.end]
+
+            # Per-mode: find the last viable sample in this window.
             first_photo_ok = None
-            last_photo_ok  = None
-            last_visual_ok = None
-            for i in win_indices:
-                sep      = float(obs_sep[i])
-                malt     = float(obs_moon_alt[i])
-                mdist    = float(obs_moon_dist[i])
-                delta    = _ml.ks_delta_mag(illumination_pct, sep, malt, _sqm, mdist,
-                                            aod=aod, target_alt_deg=float(obs_alt[i]))
-                sky_now  = _sqm - delta   # effective sky brightness this sample
-
-                if sb is not None:
-                    photo_ok  = sb  < sky_now - photo_contrast
-                    visual_ok = sb  < sky_now - visual_contrast
+            for mode in ("astrophotography", "telescope", "binoculars", "naked_eye"):
+                sb_contrast   = sb_contrasts[mode] if isinstance(sb_contrasts.get(mode), (int, float)) else sb_contrasts[mode][0]
+                if compact_offsets is not None:
+                    compact_offset = compact_offsets[mode]
                 else:
-                    photo_ok  = mag < sky_now - compact_photo
-                    visual_ok = mag < sky_now - compact_visual
+                    compact_offset = 0.0
 
-                if photo_ok:
-                    if last_photo_ok is None:
-                        first_photo_ok = obs_dts[i]   # first viable sample in window
-                    last_photo_ok = obs_dts[i]
-                    any_photo_ok_global = True
-                if visual_ok:
-                    last_visual_ok = obs_dts[i]
+                last_mode_ok = None
+                for i in win_indices:
+                    sep      = float(obs_sep[i])
+                    malt     = float(obs_moon_alt[i])
+                    mdist    = float(obs_moon_dist[i])
+                    delta    = _ml.ks_delta_mag(illumination_pct, sep, malt, _sqm, mdist,
+                                                aod=aod, target_alt_deg=float(obs_alt[i]))
+                    sky_now  = _sqm - delta   # effective sky brightness this sample
 
-            # Only set a cutoff if it falls before the natural window end
-            # (otherwise the target is usable all the way through).
-            if last_photo_ok is not None and last_photo_ok < window.end:
-                window.photo_cutoff = last_photo_ok
-            elif last_photo_ok is not None:
-                # K&S was computed and every sample in this window passes —
-                # mark explicitly so the arch summary doesn't fall back to the
-                # legacy moonrise heuristic.
-                window.ks_computed = True
-            if last_visual_ok is not None and last_visual_ok < window.end:
-                window.visual_cutoff = last_visual_ok
-            # Set photo_start when the first viable sample is not the window start —
+                    if sb is not None:
+                        ok = sb < sky_now - sb_contrast
+                    else:
+                        ok = mag < sky_now - compact_offset
+
+                    if ok:
+                        if mode == "astrophotography" and last_mode_ok is None:
+                            first_photo_ok = obs_dts[i]   # first viable photo sample
+                        last_mode_ok = obs_dts[i]
+                        if mode == "astrophotography":
+                            any_photo_ok_global = True
+
+                # Only set a cutoff if it falls before the natural window end
+                # (otherwise the target is usable all the way through).
+                if last_mode_ok is not None and last_mode_ok < window.end:
+                    window.cutoffs[mode] = last_mode_ok
+                elif last_mode_ok is not None and mode == "astrophotography":
+                    # K&S was computed and every sample in this window passes —
+                    # mark explicitly so the arch summary doesn't fall back to the
+                    # legacy moonrise heuristic.
+                    window.ks_computed = True
+
+            # Set photo_start when the first viable photo sample is not the window start —
             # this happens when the moon is already up and K&S takes time to clear.
             if first_photo_ok is not None and first_photo_ok > window.start:
                 window.photo_start = first_photo_ok

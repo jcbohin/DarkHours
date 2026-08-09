@@ -26,8 +26,17 @@ def _to_jsonable(obj):
 
 
 def night_report_to_dict(report: NightReport) -> dict:
-    """NightReport → JSON-safe dict (datetimes as ISO 8601, tuples as lists)."""
-    return _to_jsonable(dataclasses.asdict(report))
+    result = _to_jsonable(dataclasses.asdict(report))
+    # Inject deprecated photo_cutoff / visual_cutoff into each window for
+    # backward compatibility — these are now properties backed by cutoffs dict.
+    for t in result.get("visible_targets", []):
+        for w in t.get("windows", []):
+            cutoffs = w.get("cutoffs", {})
+            if "astrophotography" in cutoffs:
+                w.setdefault("photo_cutoff", cutoffs["astrophotography"])
+            if "telescope" in cutoffs:
+                w.setdefault("visual_cutoff", cutoffs["telescope"])
+    return result
 
 
 def trip_report_to_dict(report: TripReport) -> dict:
