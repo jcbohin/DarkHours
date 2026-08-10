@@ -157,6 +157,24 @@ MW_SB_CONTRASTS: dict[str, float] = {
     "naked_eye":        0.0,                    # MW visible if SQM > sky background
 }
 
+# Per-mode maximum Δμ thresholds for moon washout cutoff fallback.
+# When the sky-brightness contrast check produces no cutoff (target is bright
+# enough to reach the dark-site sky limit), these provide a mode-specific
+# secondary clip based purely on moon interference severity at each sample.
+# Calibrated to the K&S severity scale:
+#   KS_MODERATE_THRESH = 0.50  (minor→moderate boundary)
+PHOTO_MOON_DELTA_MAX    = 0.10   # astrophotography: clip when Δμ becomes perceptible (minor threshold)
+VISUAL_MOON_DELTA_MAX   = 0.50   # telescope: clip when Δμ enters moderate territory
+BINOCULAR_MOON_DELTA_MAX = 1.50  # binoculars: clip when Δμ enters severe territory
+NAKED_EYE_MOON_DELTA_MAX = float('inf')  # naked eye: never clip by moon
+
+MODE_MOON_DELTA_MAX: dict[str, float] = {
+    "astrophotography": PHOTO_MOON_DELTA_MAX,
+    "telescope":        VISUAL_MOON_DELTA_MAX,
+    "binoculars":       BINOCULAR_MOON_DELTA_MAX,
+    "naked_eye":        NAKED_EYE_MOON_DELTA_MAX,
+}
+
 
 def _pathlength(alt_deg: float) -> float:
     """

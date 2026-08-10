@@ -233,3 +233,52 @@ class TestHelpers:
         assert nelm_from_sqm(22.0) == pytest.approx(6.62, abs=0.02)   # pristine sky
         assert nelm_from_sqm(18.0) == pytest.approx(3.97, abs=0.02)   # Bortle 8
         assert nelm_from_sqm(22.0) > nelm_from_sqm(20.0) > nelm_from_sqm(18.0)
+
+
+# ---------------------------------------------------------------------------
+# MODE_MOON_DELTA_MAX — per-mode Δμ thresholds for cutoff fallback
+# ---------------------------------------------------------------------------
+
+def test_mode_moon_delta_max_has_all_modes():
+    """All four observation modes have an entry in MODE_MOON_DELTA_MAX."""
+    from darkhours.moonlight import MODE_MOON_DELTA_MAX
+    assert set(MODE_MOON_DELTA_MAX.keys()) == {
+        "astrophotography", "telescope", "binoculars", "naked_eye",
+    }
+
+
+def test_mode_moon_delta_max_values():
+    """Δμ thresholds are positive and mode-ordered (photo < tele < bino < naked)."""
+    from darkhours.moonlight import MODE_MOON_DELTA_MAX
+    photo = MODE_MOON_DELTA_MAX["astrophotography"]
+    tele  = MODE_MOON_DELTA_MAX["telescope"]
+    bino  = MODE_MOON_DELTA_MAX["binoculars"]
+    naked = MODE_MOON_DELTA_MAX["naked_eye"]
+    assert photo > 0
+    assert photo < tele < bino < naked
+
+
+def test_naked_eye_infinity():
+    """Naked eye never clips by moon — threshold is infinity."""
+    from darkhours.moonlight import MODE_MOON_DELTA_MAX
+    import math
+    assert math.isinf(MODE_MOON_DELTA_MAX["naked_eye"])
+
+
+def test_photo_threshold_below_minor_boundary():
+    """Astrophotography clips before interference becomes perceptible (< KS_MINOR_THRESH)."""
+    from darkhours.moonlight import MODE_MOON_DELTA_MAX, _KS_MINOR_THRESH
+    # Photo threshold must be ≤ minor boundary — any perceptible moon degrades photos
+    assert MODE_MOON_DELTA_MAX["astrophotography"] <= _KS_MINOR_THRESH
+
+
+def test_tele_threshold_at_moderate_boundary():
+    """Telescope clips when interference enters moderate territory."""
+    from darkhours.moonlight import MODE_MOON_DELTA_MAX, KS_MODERATE_THRESH
+    assert MODE_MOON_DELTA_MAX["telescope"] == KS_MODERATE_THRESH
+
+
+def test_bino_threshold_at_severe_boundary():
+    """Binoculars clip when interference enters severe territory."""
+    from darkhours.moonlight import MODE_MOON_DELTA_MAX, _KS_SEVERE_THRESH
+    assert MODE_MOON_DELTA_MAX["binoculars"] == _KS_SEVERE_THRESH

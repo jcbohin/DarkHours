@@ -593,6 +593,29 @@ def _compute_target(entry: dict, observer, eph, t_array, sample_dts: list,
             if first_photo_ok is not None and first_photo_ok > window.start:
                 window.photo_start = first_photo_ok
 
+            # Δμ-based fallback: when the sky-brightness check produced no
+            # cutoff for a mode, clip the window based on moon interference
+            # severity alone.  This handles dark-site targets that are bright
+            # enough to always pass the sky-contrast test but still degrade
+            # under moonlight in stricter observation modes.
+            for mode in ("astrophotography", "telescope", "binoculars", "naked_eye"):
+                if mode in window.cutoffs:
+                    continue   # already have a sky-brightness cutoff — keep it
+                delta_max = _ml.MODE_MOON_DELTA_MAX.get(mode)
+                if delta_max is None:
+                    continue
+                if delta_max == float('inf'):
+                    continue   # this mode never clips by moon
+                last_ok = None
+                for i in win_indices:
+                    delta = _ml.ks_delta_mag(illumination_pct, float(obs_sep[i]),
+                                             float(obs_moon_alt[i]), _sqm,
+                                             float(obs_moon_dist[i]), aod=aod,
+                                             target_alt_deg=float(obs_alt[i]))
+                    if delta <= delta_max:
+                        last_ok = obs_dts[i]
+                if last_ok is not None:
+                    window.cutoffs[mode] = last_ok
         # For Milky Way waypoints, compute the arch angle (plane vs horizon)
         # using a reference point 30° further along the galactic plane.
         if ttype == "milky_way" and "galactic_l" in entry:
@@ -721,6 +744,7 @@ def visible_targets(
     sky_sqm: float | None = None,
     tz: "ZoneInfo | None" = None,
     aod: float | None = None,
+    obs_mode: str | None = None,
 ) -> list:
     """
     Return targets visible during the night.
@@ -803,7 +827,8 @@ def visible_targets(
 
 
 def is_prime(target, min_peak_alt: float, min_window_hours: float,
-             dark_intervals: list | None = None) -> bool:
+             dark_intervals: list | None = None,
+             obs_mode: str | None = None) -> bool:
     """True if the target has a clean window meeting altitude and duration thresholds.
 
     Milky Way targets skip the altitude floor (the arch is inherently low from
@@ -816,17 +841,52 @@ def is_prime(target, min_peak_alt: float, min_window_hours: float,
     moonset gains a genuine moon-free sub-period; if that sub-period is long
     enough, the target qualifies.  On full-moon nights dark_intervals=[] so no
     window can pass this fallback — the moon-dominated message fires correctly.
+
+    When obs_mode is provided and not "astrophotography", the effective window
+    end uses cutoffs[obs_mode] (moon-washout-limited) rather than the geometric
+    window.end.  This makes the prime filter aware of per-mode contrast
+    thresholds: under bright moonlight, naked-eye and binocular windows are
+    clipped earlier than astrophotography windows.
     """
+    def _eff_end(w):
+        """Effective window end for the requested observation mode."""
+        if obs_mode and obs_mode != "astrophotography":
+            mode_cutoff = w.cutoffs.get(obs_mode)
+            if mode_cutoff is not None:
+                return mode_cutoff
+        return w.end
+
     clean = [w for w in target.windows if not w.moon_interference]
     if not clean:
-        # No fully K&S-clean windows.  Check whether any window has a moon-free
-        # overlap with the geometric dark intervals (moonset → astronomical end).
+        # No fully K&S-clean windows.
+        # If the requested mode has cutoffs, use them directly — the cutoff
+        # already accounts for moon washout, and requiring dark-interval
+        # overlap on top would double-penalize.
+        # Without mode cutoffs, fall back to the geometric dark-interval check.
+        if obs_mode and obs_mode != "astrophotography":
+            has_cutoff = any(w.cutoffs.get(obs_mode) is not None for w in target.windows)
+            if has_cutoff:
+                best       = max(target.windows, key=lambda w: w.peak_alt_deg)
+                duration_h = (_eff_end(best) - best.start).total_seconds() / 3600
+                if target.type == "milky_way":
+                    return duration_h >= min_window_hours
+                effective_min_alt = PLANET_PRIME_MIN_ALT if target.type == "planet" else min_peak_alt
+                return best.peak_alt_deg >= effective_min_alt and duration_h >= min_window_hours
+
+            # naked_eye: moon interference does not matter — use geometric window
+            if obs_mode == "naked_eye":
+                best       = max(target.windows, key=lambda w: w.peak_alt_deg)
+                duration_h = (best.end - best.start).total_seconds() / 3600
+                if target.type == "milky_way":
+                    return duration_h >= min_window_hours
+                effective_min_alt = PLANET_PRIME_MIN_ALT if target.type == "planet" else min_peak_alt
+                return best.peak_alt_deg >= effective_min_alt and duration_h >= min_window_hours
         if not dark_intervals:
             return False
         for w in target.windows:
             for di_start, di_end in dark_intervals:
                 overlap_s = max(w.start, di_start)
-                overlap_e = min(w.end,   di_end)
+                overlap_e = min(_eff_end(w), di_end)
                 overlap_h = (overlap_e - overlap_s).total_seconds() / 3600
                 if overlap_h >= min_window_hours:
                     if target.type == "milky_way":
@@ -836,7 +896,7 @@ def is_prime(target, min_peak_alt: float, min_window_hours: float,
         return False
 
     best       = max(clean, key=lambda w: w.peak_alt_deg)
-    duration_h = (best.end - best.start).total_seconds() / 3600
+    duration_h = (_eff_end(best) - best.start).total_seconds() / 3600
     if target.type == "milky_way":
         return duration_h >= min_window_hours
     # Planets are bright enough to be prime at lower altitudes than DSOs.
