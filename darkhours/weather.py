@@ -427,12 +427,14 @@ def _merge_7timer(points: list, seven: list) -> list:
     300 hPa wind speed as a coarse proxy for seeing quality."""
     if not seven:
         # Wind-proxy seeing fallback: estimate seeing from 300 hPa wind speed.
+        result = []
         for p in points:
             if p.wind_300hPa_ms is not None:
                 # Approximate: faster upper-level winds → worse seeing.
                 proxy = 0.2 + 0.12 * p.wind_300hPa_ms
                 p = _dc_replace(p, seeing_arcsec=round(max(0.3, min(3.5, proxy)), 2))
-        return points
+            result.append(p)
+        return result
 
     # Pre-extract epochs once for O(log M) bisection
     seven_epochs = [s.time.timestamp() for s in seven]

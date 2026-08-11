@@ -612,7 +612,7 @@ class TestForecastSourceLabel:
         points, source, _ = forecast(44.4, 0.7)
 
         assert "wind-proxy seeing" in source
-        assert points[0].seeing_arcsec == pytest.approx(1.0)
+        assert points[0].seeing_arcsec == pytest.approx(2.6)
 
     def test_source_plain_when_no_seeing(self, monkeypatch):
         self._patch_providers(monkeypatch, [], wind_300hPa_ms=None)

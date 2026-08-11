@@ -381,15 +381,15 @@ def _apply_condition_vectors(
             if (illumination_pct > KS_CRESCENT_EXEMPTION_PCT
                     and window.moon_sep_at_peak_deg is not None
                     and window.moon_alt_at_peak_deg is not None):
-                severity, _ = moon_wash_severity(
+                severity = moon_wash_severity(
                     illumination_pct,
                     window.moon_sep_at_peak_deg,
-                    window.moon_alt_at_peak_deg,
-                    sky_sqm or KS_NATURAL_SKY,
+                    moon_alt_deg=window.moon_alt_at_peak_deg,
                     aod=night_aod,
                     target_alt_deg=window.peak_alt_deg,
+                    sky_sqm=sky_sqm if sky_sqm is not None else KS_NATURAL_SKY,
                 )
-                if severity is not None and severity > 0:
+                if severity is not None:
                     blockers.append("moon_washout")
 
             # --- Radiant Altitude / Local Rate Vector (meteor showers only) ----

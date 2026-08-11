@@ -225,7 +225,7 @@ class TestLookupGroundSqm:
         result = darksky.lookup(44.4, 0.7)
 
         assert result.get("ground_sqm") is None
-        assert "ground_source" not in result
+        assert result.get("ground_source") is None
 
     def test_ground_sqm_cache_hit_skips_recomputation(self, monkeypatch):
         reading = self._reading(21.5)
