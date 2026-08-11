@@ -10,6 +10,7 @@ All the outside I/O runs through three narrow interfaces in `ports.py`. That cov
 |--------|------|
 | `darkhours/predictor.py` | Assembles `NightReport` from every data source |
 | `darkhours/scoring.py` | Night and weather score math |
+| `darkhours/sqm_ground.py` | Ground-truth SQM lookups from public Unihedron database (spatial KDTree index) |
 | `darkhours/sky_events.py` | Sun and moon events, dark intervals, moon phase |
 | `darkhours/moonlight.py` | Scattered-moonlight model. K&S (1991) times Winkler (2022) hybrid with live AOD |
 | `darkhours/moon_events.py` | Lunar distance, eclipse detection, supermoon and micromoon |
@@ -21,7 +22,7 @@ All the outside I/O runs through three narrow interfaces in `ports.py`. That cov
 | `darkhours/light_dome.py` | Directional horizon light-dome analysis (Walker d^-2.5 kernel) plus precomputed H3 index |
 | `darkhours/gridraster.py` | Pure-numpy tiled raster grid reader (local memmap or S3 byte-range). No GDAL |
 | `darkhours/gridbuild.py` | Build-time GeoTIFF to grid converter. The package's only rasterio import |
-| `darkhours/weather.py` | Weather forecast. NOAA/NWS, Open-Meteo, 7Timer ASTRO |
+| `darkhours/weather.py` | Weather forecast. Open-Meteo best_match (auto-selects AROME/HRRR/ICON/GFS), 7Timer ASTRO |
 | `darkhours/aqicn.py` | Live haze cross-check. WAQI real-time station PM2.5/PM10, plus-or-minus 1 day window, distance-filtered against far-away "nearest" stations |
 | `darkhours/aurora.py` | Aurora forecast. NOAA SWPC 3-day Kp forecast + 27-day outlook, dipole geomagnetic-latitude viewline model |
 | `darkhours/location.py` | Geocoding and timezone resolution, `LocalGeocodeStore` adapter |
