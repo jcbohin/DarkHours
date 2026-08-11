@@ -174,6 +174,8 @@ class NightReport:
 # ---------------------------------------------------------------------------
 
 _CLOUD_BLOCK_PCT          = 70    # cloud_cover_pct > this → blocked
+_DOME_BLOCK_SCORE         = 0.25  # glow_toward() >= this → light_dome blocker (= MINOR_DOME_THRESHOLD)
+_WEATHER_GAP_SECS         = 5400  # 90 min nearest-neighbour tolerance (matches _merge_7timer)
 _MIN_VIABLE_MIN           = 30    # effective window must be at least this long to be viable
 _LOW_RADIANT_ALT_DEG      = 25.0  # meteor showers only: radiant altitude below this →
                                    # "low_radiant" blocker. sin(25°) ≈ 0.42 — local rate

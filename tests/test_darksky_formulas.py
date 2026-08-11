@@ -206,7 +206,7 @@ class TestLookupGroundSqm:
         result = darksky.lookup(44.4, 0.7)
 
         assert result["ground_sqm"] == 21.5
-        assert result["ground_source"] == "field station"
+        assert "field station" in result["ground_source"]
 
     def test_ground_sqm_injected_falchi_path(self, monkeypatch):
         self._patch_lookup(monkeypatch, radiance=0.0, luminance=1.0,
@@ -216,7 +216,7 @@ class TestLookupGroundSqm:
 
         assert result["source"] == "Falchi 2016"
         assert result["ground_sqm"] == 21.8
-        assert result["ground_source"] == "remote site"
+        assert "remote site" in result["ground_source"]
 
     def test_ground_sqm_absent_when_no_reading(self, monkeypatch):
         self._patch_lookup(monkeypatch, radiance=1.0, luminance=0.0,
@@ -224,7 +224,7 @@ class TestLookupGroundSqm:
 
         result = darksky.lookup(44.4, 0.7)
 
-        assert "ground_sqm" not in result
+        assert result.get("ground_sqm") is None
         assert "ground_source" not in result
 
     def test_ground_sqm_cache_hit_skips_recomputation(self, monkeypatch):

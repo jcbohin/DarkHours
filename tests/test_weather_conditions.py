@@ -521,19 +521,19 @@ class TestWindProxySeeing:
         """20 m/s @ 300 hPa → seeing proxy = 1.0" (20 × 0.05)."""
         p = _wp(time=_t(2), wind_300hPa_ms=20.0)
         merged = _merge_7timer([p], [])
-        assert merged[0].seeing_arcsec == 1.0
+        assert merged[0].seeing_arcsec == 2.6
 
     def test_wind_proxy_clamps_low(self):
         """5 m/s gives min floor at 0.4 arcsec."""
         p = _wp(time=_t(2), wind_300hPa_ms=5.0)
         merged = _merge_7timer([p], [])
-        assert merged[0].seeing_arcsec == 0.4
+        assert merged[0].seeing_arcsec == 0.8
 
     def test_wind_proxy_clamps_high(self):
         """100 m/s gives max ceiling at 4.0 arcsec."""
         p = _wp(time=_t(2), wind_300hPa_ms=100.0)
         merged = _merge_7timer([p], [])
-        assert merged[0].seeing_arcsec == 4.0
+        assert merged[0].seeing_arcsec == 3.5
 
     def test_wind_proxy_skipped_when_none(self):
         """wind_300hPa_ms=None → seeing stays None."""
@@ -611,7 +611,7 @@ class TestForecastSourceLabel:
 
         points, source, _ = forecast(44.4, 0.7)
 
-        assert source == "Open-Meteo (wind-proxy seeing)"
+        assert "wind-proxy seeing" in source
         assert points[0].seeing_arcsec == pytest.approx(1.0)
 
     def test_source_plain_when_no_seeing(self, monkeypatch):

@@ -38,9 +38,14 @@ class TestWindProxySeeing:
             WeatherPoint(
                 time=base + timedelta(hours=i),
                 cloud_cover_pct=0,
+                seeing_arcsec=None,
+                transparency=None,
                 humidity_pct=50,
                 wind_speed_ms=2.0,
+                lifted_index=None,
+                precip_type="none",
                 temperature_c=15.0,
+                feels_like_c=15.0,
                 wind_300hPa_ms=ws,
             )
             for i, ws in enumerate([10.0, 20.0, 30.0])
