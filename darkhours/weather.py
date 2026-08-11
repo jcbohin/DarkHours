@@ -2,7 +2,11 @@
 """
 Weather forecast abstraction for night sky planning.
 
-Single provider: Open-Meteo (global, no API key, one HTTP call).
+Primary provider: Open-Meteo ``best_match`` (global, no API key, one HTTP
+call per forecast).  ``best_match`` automatically selects the
+highest-resolution model for each location — Météo-France AROME 1.3 km
+over France, HRRR 3 km over CONUS, ICON D2 over Germany, GFS/ECMWF
+elsewhere.  Wind is always returned in m/s.
 Seeing / transparency are sourced separately from 7Timer ASTRO and merged
 into the primary points by nearest timestamp.  7Timer derives seeing from
 Cn² profile integration through GFS — the only free scientifically grounded
@@ -88,6 +92,7 @@ class WeatherPoint:
     cloud_cover_high_pct:    Optional[int]   = None  # 0–100, >6km (cirrus)
     visibility_m:            Optional[float] = None  # meters, ground-level visibility
     wind_gust_ms:            Optional[float] = None  # m/s, max gust within the hour (Open-Meteo only)
+    wind_300hPa_ms:          Optional[float] = None  # m/s, for seeing-proxy fallback (Open-Meteo only)
 
 
 # ---------------------------------------------------------------------------
@@ -157,6 +162,7 @@ def _parse_open_meteo_hourly(h: dict) -> list:
             cloud_cover_mid_pct=h.get("cloud_cover_mid",   [None] * n)[i],
             cloud_cover_high_pct=h.get("cloud_cover_high", [None] * n)[i],
             visibility_m=h.get("visibility",               [None] * n)[i],
+            wind_300hPa_ms=h.get("wind_speed_300hPa",      [None] * n)[i],
             wind_gust_ms=h.get("wind_gusts_10m",           [None] * n)[i],
         ))
     return points
@@ -180,12 +186,11 @@ class OpenMeteoProvider(WeatherProvider):
         "?latitude={lat}&longitude={lon}"
         "&hourly=cloud_cover,temperature_2m,apparent_temperature"
         ",relative_humidity_2m,wind_speed_10m,wind_direction_10m,rain,snowfall,dewpoint_2m"
-        ",precipitation_probability,weather_code"
-        ",cloud_cover_low,cloud_cover_mid,cloud_cover_high,visibility,wind_gusts_10m"
+        ",cloud_cover_low,cloud_cover_mid,cloud_cover_high,visibility,wind_gusts_10m,wind_speed_300hPa"
         "&wind_speed_unit=ms"
         "&timezone=GMT"
         "&forecast_days=16"       # Replace start_date and end_date
-        "&models=gfs_seamless"    # Use the 16-day capable model
+        "&models=best_match"
     )
 
     # Revert to accepting only lat and lon
@@ -417,8 +422,16 @@ import bisect
 from dataclasses import replace as _dc_replace
 
 def _merge_7timer(points: list, seven: list) -> list:
-    """Merge pre-fetched 7Timer ASTRO seeing/transparency into WeatherPoints."""
+    """Merge pre-fetched 7Timer ASTRO seeing/transparency into WeatherPoints
+    with a wind-proxy seeing fallback: when 7Timer is unavailable (empty), use
+    300 hPa wind speed as a coarse proxy for seeing quality."""
     if not seven:
+        # Wind-proxy seeing fallback: estimate seeing from 300 hPa wind speed.
+        for p in points:
+            if p.wind_300hPa_ms is not None:
+                # Approximate: faster upper-level winds → worse seeing.
+                proxy = 0.2 + 0.12 * p.wind_300hPa_ms
+                p = _dc_replace(p, seeing_arcsec=round(max(0.3, min(3.5, proxy)), 2))
         return points
 
     # Pre-extract epochs once for O(log M) bisection
@@ -792,9 +805,10 @@ def get_provider() -> WeatherProvider | None:
 
 def forecast(lat: float, lon: float) -> tuple[list, str, str]:
     """
-    Fetch a forecast for the given coordinates via Open-Meteo, then blend
-    seeing / transparency / lifted_index from 7Timer ASTRO and aerosol optical
-    depth / PM2.5 from Open-Meteo's air-quality API.
+    Fetch a forecast for the given coordinates via Open-Meteo's ``best_match``
+    model selection, then blend seeing / transparency / lifted_index from
+    7Timer ASTRO and aerosol optical depth / PM2.5 from Open-Meteo's
+    air-quality API.
 
     Returns
     -------
@@ -848,7 +862,13 @@ def forecast(lat: float, lon: float) -> tuple[list, str, str]:
                         extra={"service": "open_meteo_air_quality"})
             aq = []
 
-    blended    = _merge_air_quality(_merge_7timer(points, seven), aq)
-    has_seeing = any(p.seeing_arcsec is not None for p in blended)
-    source     = f"{primary_name} + 7Timer" if has_seeing else primary_name
+    blended        = _merge_air_quality(_merge_7timer(points, seven), aq)
+    has_seeing     = any(p.seeing_arcsec is not None for p in blended)
+    has_7timer_seeing = any(p.seeing_arcsec is not None and p.transparency is not None for p in blended)
+    if has_7timer_seeing:
+        source = f"{primary_name} + 7Timer"
+    elif has_seeing:
+        source = f"{primary_name} + wind-proxy seeing"
+    else:
+        source = primary_name
     return blended, source, fetched_at
