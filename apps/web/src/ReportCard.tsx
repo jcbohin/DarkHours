@@ -97,7 +97,7 @@ export default function ReportCard({
     return radius != null ? { phase: 'loading', radius } : { phase: 'idle' }
   })
 
-  const [draftRadius, setDraftRadius] = useState<60 | 120>(60)
+  const [draftRadius, setDraftRadius] = useState<100 | 200>(100)
 
   async function handleFindNearby(radius: number) {
     setNearbyState({ phase: 'loading', radius })
@@ -197,7 +197,11 @@ export default function ReportCard({
 
   const detailTokenRef = useRef(0)
   useEffect(() => {
-    return () => { detailTokenRef.current++ }
+    return () => {
+      // The mutable token intentionally invalidates in-flight detail requests on location change.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+      detailTokenRef.current++
+    }
   }, [report.lat, report.lon])
 
   async function handleViewDetails(date: string) {
@@ -384,7 +388,7 @@ export default function ReportCard({
   const [copied, setCopied] = useState(false)
   async function copyLink() {
     const url = window.location.href
-    let ok = false
+    let ok: boolean
     try {
       await navigator.clipboard.writeText(url)
       ok = true
@@ -565,18 +569,18 @@ export default function ReportCard({
                 <div className="nearby-radius-control">
                   <span className="nearby-radius-label">Radius</span>
                   <div className="units-toggle" role="group" aria-label="Search radius">
-                    <button type="button" className={draftRadius === 60 ? 'active' : ''} onClick={() => setDraftRadius(60)}>
-                      {fmtDist(60 * 1.60934, imperial)}
+                    <button type="button" className={draftRadius === 100 ? 'active' : ''} onClick={() => setDraftRadius(100)}>
+                      {fmtDist(100, imperial)}
                     </button>
-                    <button type="button" className={draftRadius === 120 ? 'active' : ''} onClick={() => setDraftRadius(120)}>
-                      {fmtDist(120 * 1.60934, imperial)}
+                    <button type="button" className={draftRadius === 200 ? 'active' : ''} onClick={() => setDraftRadius(200)}>
+                      {fmtDist(200, imperial)}
                     </button>
                   </div>
                   <button className="submit nearby-search-btn" onClick={() => handleFindNearby(draftRadius)}>Search Nearby</button>
                 </div>
               )}
               {nearbyState.phase === 'loading' && (
-                <p className="sat-notice">Scanning within {fmtDist(nearbyState.radius * 1.60934, imperial)}…</p>
+                <p className="sat-notice">Scanning within {fmtDist(nearbyState.radius, imperial)}…</p>
               )}
               {nearbyState.phase === 'error' && (
                 <p className="sat-notice">{nearbyState.message}</p>

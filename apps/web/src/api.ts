@@ -43,8 +43,8 @@ const NEARBY_TIMEOUT_MS = 120_000
  * Submit a nearby dark-sky search and poll until complete.
  * Uses the same async SQS+job pattern as /calendar.
  */
-export async function fetchNearby(lat: number, lon: number, radius = 60): Promise<NearbyResult> {
-  const p = new URLSearchParams({ lat: String(lat), lon: String(lon), radius: String(radius) })
+export async function fetchNearby(lat: number, lon: number, radiusKm = 100): Promise<NearbyResult> {
+  const p = new URLSearchParams({ lat: String(lat), lon: String(lon), radius_km: String(radiusKm) })
   let res: Response
   try {
     res = await fetch(`/nearby?${p}`)

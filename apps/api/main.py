@@ -131,8 +131,9 @@ if _xray_enabled:
 _MIN_DATE = date(1900, 1, 1)        # de421.bsp ephemeris coverage (~1900–2050)
 _MAX_DATE = date(2050, 12, 31)
 _MAX_NAME_LEN = 200                 # geocode query length cap
-_NEARBY_RADIUS_DEFAULT = 60         # /nearby default search radius (miles)
-_NEARBY_RADIUS_MAX = 120            # 10 of 11 sample rings; good density up to ~2.5h drive
+_KM_PER_MILE = 1.609344
+_NEARBY_RADIUS_DEFAULT_KM = 100     # /nearby default search radius (km)
+_NEARBY_RADIUS_MAX_KM = 200          # /nearby maximum search radius (km)
 _MAX_CALENDAR_DAYS = 30              # /calendar range-length cap (mirrors old _MAX_TRIP_DAYS)
 
 
@@ -320,9 +321,8 @@ def _accepted(job_id: str) -> JSONResponse:
 def nearby(
     location: str | None = Query(None, max_length=_MAX_NAME_LEN),
     lat: float | None = Query(None, ge=-90, le=90),
-    lon: float | None = Query(None, ge=-180, le=180),
-    radius: int = Query(_NEARBY_RADIUS_DEFAULT, ge=5, le=_NEARBY_RADIUS_MAX,
-                        description="Search radius in miles (5–150)"),
+    radius_km: int = Query(_NEARBY_RADIUS_DEFAULT_KM, ge=5, le=_NEARBY_RADIUS_MAX_KM,
+                        description="Search radius in km (5–200)"),
 ):
     """Submit a nearby dark-sky search → 202 + job_id (poll /jobs/{id})."""
     # Only resolve what the job actually uses (lat/lon). The display name and
@@ -335,7 +335,8 @@ def nearby(
         la, lo = lat, lon
     else:
         raise HTTPException(400, "Provide 'location' or both 'lat' and 'lon'.")
-    job_id = jobs.submit({"type": "nearby", "lat": la, "lon": lo, "radius_miles": radius})
+    radius_miles = round(radius_km / _KM_PER_MILE)
+    job_id = jobs.submit({"type": "nearby", "lat": la, "lon": lo, "radius_miles": radius_miles})
     return _accepted(job_id)
 
 

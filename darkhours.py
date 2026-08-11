@@ -47,8 +47,8 @@ def main():
                         help="Include weather forecast for the night (requires internet)")
     parser.add_argument("--targets", "-t", action="store_true",
                         help="Show prime targets for the night (no moon interference, peak ≥40°, window ≥1h)")
-    parser.add_argument("--show-nearby", metavar="MILES", nargs="?", const=60, type=int,
-                        help=f"Show darker sky areas and light domes within MILES radius (default 60, max {_MAX_SEARCH_RADIUS})")
+    parser.add_argument("--show-nearby", metavar="KM", nargs="?", const=100, type=int,
+                        help=f"Show darker sky areas and light domes within KM radius (default 100 km, max {round(_MAX_SEARCH_RADIUS * 1.60934)} km)")
     parser.add_argument("--satellites", "-s", action="store_true",
                         help="Show ISS, Hubble Telescope, Tiangong, and Starlink train pass times and Moon proximity for the night")
     parser.add_argument("--units", choices=["imperial", "si"], default=None,
@@ -63,7 +63,7 @@ def main():
         args.targets    = True
         args.satellites = True
         if args.show_nearby is None:
-            args.show_nearby = 60
+            args.show_nearby = 100
 
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.WARNING,
@@ -168,22 +168,25 @@ def main():
         print_sat_passes(report, ctx)
     if args.show_nearby:
         import sys
-        radius = args.show_nearby
-        if radius > _MAX_SEARCH_RADIUS:
-            print(f"  --show-nearby: radius capped at {_MAX_SEARCH_RADIUS} mi "
-                  f"(requested {radius} mi — beyond this the area search becomes unreliable "
+        radius_km = args.show_nearby
+        radius_mi = round(radius_km / 1.609344)
+        max_km = round(_MAX_SEARCH_RADIUS * 1.609344)
+        if radius_mi > _MAX_SEARCH_RADIUS:
+            print(f"  --show-nearby: radius capped at {max_km} km "
+                  f"(requested {radius_km} km — beyond this the area search becomes unreliable "
                   f"and the Trip Builder is a better fit for long-range planning).")
-            radius = _MAX_SEARCH_RADIUS
+            radius_mi = _MAX_SEARCH_RADIUS
+            radius_km = max_km
         _result  = [None]
         _done    = threading.Event()
 
         def _run():
-            _result[0] = find_nearby(lat, lon, radius)
+            _result[0] = find_nearby(lat, lon, radius_mi)
             _done.set()
 
         threading.Thread(target=_run, daemon=True).start()
 
-        base = f"  Scanning nearby skies within {ctx.fmt_dist(radius)}"
+        base = f"  Scanning nearby skies within {radius_km} km"
         if sys.stdout.isatty():
             frames = itertools.cycle("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
             while not _done.wait(timeout=0.1):

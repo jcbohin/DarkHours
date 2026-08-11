@@ -168,6 +168,15 @@
   opacity: 0.5;
   cursor: default;
 }
+.geo-btn.geo-active {
+  color: var(--accent, #5BC0DE);
+}
+.geo-btn.geo-active:hover:not(:disabled) {
+  color: var(--accent, #5BC0DE);
+}
+.place-dropdown-icon.geo-icon {
+  color: var(--accent, #5BC0DE);
+}
 .mode-toggle {
   display: flex;
   gap: 4px;

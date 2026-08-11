@@ -26,6 +26,7 @@ interface HistoryEntry {
   location?: string
   lat?: string
   lon?: string
+  isGeolocation?: boolean
 }
 
 const HISTORY_KEY = 'search-history'
@@ -102,27 +103,27 @@ export default function App() {
   const [reportWeather, setReportWeather] = useState(false)
   const [reportTargets, setReportTargets] = useState(false)
   const [reportSatellites, setReportSatellites] = useState(false)
-
+  const [isGeolocationActive, setIsGeolocationActive] = useState(false)
   const { wxForecastUnavailable, satUnavailable, isPastDate } = (() => {
     if (!date) return { wxForecastUnavailable: false, satUnavailable: false, isPastDate: false }
     const { wxUnavail, satUnavail, days } = availabilityFor(date)
     return { wxForecastUnavailable: wxUnavail, satUnavailable: satUnavail, isPastDate: days < 0 }
   })()
 
-  async function runQuery(q: NightQuery) {
+  async function runQuery(q: NightQuery, isGeolocation = false) {
     setScopeOpen(false)
     setLoading(true)
     setError(null)
     warmReportCard() // overlap the ReportCard chunk fetch with the /night request below
-    try {
       const r = await fetchNight(q)
+      setIsGeolocationActive(isGeolocation)
       setReport(r)
       setReportWeather(!!q.weather)
       setReportTargets(!!q.targets)
       setReportSatellites(!!q.satellites)
       const entry: HistoryEntry = q.location
-        ? { label: r.display_name, mode: 'place', location: q.location }
-        : { label: r.display_name, mode: 'coords', lat: String(q.lat), lon: String(q.lon) }
+        ? { label: r.display_name, mode: 'place', location: q.location, isGeolocation }
+        : { label: r.display_name, mode: 'coords', lat: String(q.lat), lon: String(q.lon), isGeolocation }
       setSearchHistory(prev => {
         const next = [entry, ...prev.filter(h => h.label !== entry.label)].slice(0, HISTORY_MAX)
         saveHistory(next)
@@ -132,6 +133,7 @@ export default function App() {
       if (q.location) p.set('q', q.location)
       else { p.set('lat', String(q.lat)); p.set('lon', String(q.lon)) }
       if (q.date) p.set('date', q.date)
+      if (isGeolocation) p.set('geo', '1')
       history.replaceState(null, '', '?' + p.toString())
     } catch (err) {
       setReport(null)
@@ -148,6 +150,7 @@ export default function App() {
     const la = p.get('lat')
     const lo = p.get('lon')
     const d = p.get('date')
+    const geo = p.get('geo')
     if (!q && !(la && lo)) return
 
     const targetDate = d || tonightIso()
@@ -161,6 +164,7 @@ export default function App() {
       targets: true,
       satellites: !satUnavail,
     }
+    const isGeo = geo === '1'
     if (q) {
       setPlace(q)
       setMode('place')
@@ -172,8 +176,8 @@ export default function App() {
       query.lat = Number(la)
       query.lon = Number(lo)
     }
-    runQuery(query)
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+    runQuery(query, isGeo)
+  }, [])
 
   function useMyLocation() {
     if (!navigator.geolocation) {
@@ -189,9 +193,8 @@ export default function App() {
         setLat(la)
         setLon(lo)
         setMode('coords')
-        setLocating(false)
         const { wxUnavail, satUnavail } = availabilityFor(date)
-        runQuery({ lat: Number(la), lon: Number(lo), date, weather: !wxUnavail, targets: true, satellites: !satUnavail })
+        runQuery({ lat: Number(la), lon: Number(lo), date, weather: !wxUnavail, targets: true, satellites: !satUnavail }, true)
       },
       () => {
         setLocating(false)
@@ -333,12 +336,13 @@ export default function App() {
             </button>
             <button
               type="button"
-              className="geo-btn"
+              className={`geo-btn${isGeolocationActive ? ' geo-active' : ''}`}
               onClick={useMyLocation}
               disabled={locating || loading}
+              title={isGeolocationActive ? 'Current location (from GPS)' : 'Use browser GPS location'}
             >
               <LocateFixed size={14} strokeWidth={2} style={{ flexShrink: 0 }} />
-              {locating ? 'Locating…' : 'Use my location'}
+              {locating ? 'Locating…' : isGeolocationActive ? 'My location' : 'Use my location'}
             </button>
             <button
               type="button"
@@ -494,8 +498,9 @@ export default function App() {
                   >
                     {item.kind === 'suggestion'
                       ? <MapPin size={12} strokeWidth={2} className="place-dropdown-icon" />
-                      : <Clock size={12} strokeWidth={2} className="place-dropdown-icon" />}
-                    <span className="place-dropdown-label">{item.label}</span>
+                      : item.kind === 'history' && item.entry.isGeolocation
+                        ? <LocateFixed size={12} strokeWidth={2} className="place-dropdown-icon geo-icon" />
+                        : <Clock size={12} strokeWidth={2} className="place-dropdown-icon" />}
                   </button>
                 ))}
               </div>
