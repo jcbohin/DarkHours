@@ -321,6 +321,7 @@ def _accepted(job_id: str) -> JSONResponse:
 def nearby(
     location: str | None = Query(None, max_length=_MAX_NAME_LEN),
     lat: float | None = Query(None, ge=-90, le=90),
+    lon: float | None = Query(None, ge=-180, le=180),
     radius_km: int = Query(_NEARBY_RADIUS_DEFAULT_KM, ge=5, le=_NEARBY_RADIUS_MAX_KM,
                         description="Search radius in km (5–200)"),
 ):

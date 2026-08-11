@@ -2027,7 +2027,7 @@ def _is_in_europe(lat: float, lon: float) -> bool:
 
 def _is_in_poi_coverage(lat: float, lon: float) -> bool:
     """Return True if (lat, lon) is within US or European POI coverage."""
-    return _is_in_poi_coverage(lat, lon) or _is_in_europe(lat, lon)
+    return _is_in_us(lat, lon) or _is_in_europe(lat, lon)
 
 
 def _dark_threshold(origin_bortle: int) -> int:
