@@ -69,7 +69,12 @@ def _clear_dark_intervals(dark_intervals: list, weather_points: list) -> tuple:
 
 def _lp_line(report: NightReport) -> str | None:
     """Format the light pollution summary line from a NightReport."""
-    return lp_str(report.light_pollution)
+    lp = lp_str(report.light_pollution)
+    if lp and report.ground_sqm is not None:
+        lp += f"  ·  Ground SQM {report.ground_sqm:.1f}"
+        if report.ground_source:
+            lp += f"  ({report.ground_source})"
+    return lp
 
 
 def _seeing_score(arcsec: float) -> int:

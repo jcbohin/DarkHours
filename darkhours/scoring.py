@@ -77,6 +77,14 @@ def rate_night(
 
     components = {k: round(s, 1) for k, (s, _) in available.items()}
     return {"score": score, "components": components}
+def bortle_score_from_sqm(sqm: float | None) -> float | None:
+    """Convert SQM (mag/arcsec²) to a 0–10 Bortle score.
+
+    Linear: SQM 22.0 (Bortle 1) → 10.0, SQM 17.0 (Bortle 9) → 0.0.
+    """
+    if sqm is None:
+        return None
+    return round(max(0.0, min(10.0, (sqm - 17.0) / 5.0 * 10.0)), 1)
 
 
 def weighted_weather_score(

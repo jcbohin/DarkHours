@@ -473,10 +473,16 @@ def lookup(lat: float, lon: float) -> dict | None:
       bortle_desc    str | None
       lp_zone        str | None  — djlorenz zone ("0", "1a" … "7b")
       below_detection bool  — True only if both sources return 0/None
+      ground_sqm            float | None — nearest Unihedron reading (mag/arcsec²)
+      ground_source         str | None   — meter type + site description
+      ground_distance_km    float | None — distance to the nearest reading
       source         str   — "VIIRS 2025" or "Falchi 2016"
 
     Returns None if the raster grids are unavailable or both reads fail.
     """
+    # Lazy import — avoids import-time disk I/O on cold starts that never
+    # call lookup (e.g. tests, calendar-only paths).
+    from . import sqm_ground
     _cache_key = (round(lat, 2), round(lon, 2))
     if _cache_key in _bortle_mem_cache:
         return _bortle_mem_cache[_cache_key]
@@ -511,6 +517,21 @@ def lookup(lat: float, lon: float) -> dict | None:
             "below_detection": False,
             "source":         "VIIRS 2025",
         }
+
+        # Attach ground-truth SQM if available
+        ground = sqm_ground.nearest_reading(lat, lon)
+        if ground is not None:
+            result["ground_sqm"] = ground.sqm
+            result["ground_source"] = (
+                f"Unihedron SQM ({ground.meter_type}) — {ground.site_desc}"
+            )
+            result["ground_distance_km"] = round(
+                _haversine_miles(lat, lon, ground.lat, ground.lon) * 1.60934, 1
+            )
+        else:
+            result["ground_sqm"] = None
+            result["ground_source"] = None
+            result["ground_distance_km"] = None
         _bortle_mem_cache[_cache_key] = result
         try:
             cache.set(_db_key, result)
@@ -541,6 +562,21 @@ def lookup(lat: float, lon: float) -> dict | None:
         "below_detection": False,
         "source":         "Falchi 2016",
     }
+
+    # Attach ground-truth SQM if available
+    ground = sqm_ground.nearest_reading(lat, lon)
+    if ground is not None:
+        result["ground_sqm"] = ground.sqm
+        result["ground_source"] = (
+            f"Unihedron SQM ({ground.meter_type}) — {ground.site_desc}"
+        )
+        result["ground_distance_km"] = round(
+            _haversine_miles(lat, lon, ground.lat, ground.lon) * 1.60934, 1
+        )
+    else:
+        result["ground_sqm"] = None
+        result["ground_source"] = None
+        result["ground_distance_km"] = None
     _bortle_mem_cache[_cache_key] = result
     try:
         cache.set(_db_key, result)

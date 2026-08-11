@@ -30,7 +30,7 @@ from .milky_way import (
     BT_K_MOON as _BT_K_MOON,
     BT_STEP_MIN as _BT_STEP_MIN,
 )
-from .moonlight import ks_moon_credit, ks_delta_mag, nelm_from_sqm, KS_CRESCENT_EXEMPTION_PCT
+from .moonlight import ks_moon_credit, ks_delta_mag, nelm_from_sqm, moon_wash_severity, KS_CRESCENT_EXEMPTION_PCT, KS_NATURAL_SKY
 from . import weather as wx
 
 log = logging.getLogger(__name__)
@@ -152,6 +152,9 @@ class NightReport:
 
     # Aurora outlook (nightly_aurora shape) — None below the photographic tier,
     # outside the Kp forecast horizon, or when the night has no true darkness
+    # Ground-truth SQM from Unihedron database (null when no nearby reading)
+    ground_sqm: float | None = None
+    ground_source: str | None = None
     aurora: dict | None = None
 
     # ISS (and other satellite) passes (populated when fetch_satellites=True)
@@ -171,11 +174,7 @@ class NightReport:
 # ---------------------------------------------------------------------------
 
 _CLOUD_BLOCK_PCT          = 70    # cloud_cover_pct > this → blocked
-_DOME_BLOCK_SCORE         = 0.25  # glow_toward() >= this → light_dome blocker (= MINOR_DOME_THRESHOLD)
-_WEATHER_GAP_SECS         = 5400  # 90 min nearest-neighbour tolerance (matches _merge_7timer)
 _MIN_VIABLE_MIN           = 30    # effective window must be at least this long to be viable
-_MOON_WASHOUT_RADIUS_DEG  = 45.0  # washout zone radius at 100% illumination;
-                                   # scales linearly → effective = 45° × (illum/100)
 _LOW_RADIANT_ALT_DEG      = 25.0  # meteor showers only: radiant altitude below this →
                                    # "low_radiant" blocker. sin(25°) ≈ 0.42 — local rate
                                    # collapses to <45% of the decayed-ZHR figure from
@@ -373,16 +372,22 @@ def _apply_condition_vectors(
                     blockers.append("light_dome")
             else:
                 window.dome_glow_at_peak = None
-
-            # --- Lunar Proximity Vector --------------------------------------
-            # Geometric proximity check: target within (radius × illum/100)°
-            # of the moon triggers "moon_washout". Distinct from the K&S
-            # photometric model used for photo_cutoff — this labels the
-            # "pointing directly at the moon" case for the Phase 2 UI badge.
+            # K&S photometric moon-wash check using moon_wash_severity.
+            # Replaces the geometric 45°-radius heuristic with the same model
+            # used for photo_cutoff — labels "pointing directly at the moon" via
+            # the K&S severity rating rather than a hard angular cutoff.
             if (illumination_pct > KS_CRESCENT_EXEMPTION_PCT
-                    and window.moon_sep_at_peak_deg is not None):
-                effective_radius = _MOON_WASHOUT_RADIUS_DEG * (illumination_pct / 100.0)
-                if window.moon_sep_at_peak_deg < effective_radius:
+                    and window.moon_sep_at_peak_deg is not None
+                    and window.moon_alt_at_peak_deg is not None):
+                severity, _ = moon_wash_severity(
+                    illumination_pct,
+                    window.moon_sep_at_peak_deg,
+                    window.moon_alt_at_peak_deg,
+                    sky_sqm or KS_NATURAL_SKY,
+                    aod=night_aod,
+                    target_alt_deg=window.peak_alt_deg,
+                )
+                if severity is not None and severity > 0:
                     blockers.append("moon_washout")
 
             # --- Radiant Altitude / Local Rate Vector (meteor showers only) ----
@@ -828,11 +833,14 @@ def assemble_night(
 
     mw_summary = None   # populated after weather — see below
 
-    bortle_score = (
-        round(max(0.0, (10 - ds_info.get("bortle_class", 10)) / 9 * 10), 1)
-        if ds_info and ds_info.get("bortle_class") is not None
-        else None
-    )
+    bortle_score = None
+    if ds_info:
+        if ds_info.get("ground_sqm") is not None:
+            bortle_score = scoring.bortle_score_from_sqm(ds_info["ground_sqm"])
+        elif ds_info.get("bortle_class") is not None:
+            bortle_score = round(
+                max(0.0, (10 - ds_info["bortle_class"]) / 9 * 10), 1
+            )
 
     # --- Weather ---
     night_points     = []
@@ -1021,6 +1029,8 @@ def assemble_night(
         dark_score=dark_score,
         light_pollution=ds_info,
         bortle_score=bortle_score,
+        ground_sqm=ds_info.get("ground_sqm") if ds_info else None,
+        ground_source=ds_info.get("ground_source") if ds_info else None,
         light_dome=light_dome_info,
         weather_points=night_points,
         weather_score=weather_score,
