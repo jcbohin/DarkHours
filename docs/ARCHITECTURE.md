@@ -110,7 +110,13 @@ Out comes the `cache/darkhours_padus_h3.*` pair. Format, blacklist rules, and th
 
 ## Offline Spatial Index (OSM POIs)
 
-`find_nearby()` is POI-first. Dark-sky areas come back as named, routable OpenStreetMap POIs (parking, viewpoints, campsites, rest areas, observatories, lighthouses, and more) instead of raw off-road pixels. So results are reachable, already named (no reverse-geocode), and carry a real coordinate to route to. A compact H3 index drives this, `cache/osm_pois.npz`, about 0.7 MB, committed. To rebuild it:
+`find_nearby()` is POI-first. Dark-sky areas come back as named, routable OpenStreetMap POIs (parking, viewpoints, campsites, rest areas, observatories, lighthouses, and more) instead of raw off-road pixels. So results are reachable, already named (no reverse-geocode), and carry a real coordinate to route to. Two OSM POI indexes are committed:
+
+- `cache/osm_pois.npz` — US-only index (~0.7 MB)
+- `cache/osm_pois_eu+us.npz` — merged US + Europe index (~1.2 MB), covering France, Germany, Spain, Italy
+- `cache/osm_pois_eu.npz` — France-only (~545 KB), used as an intermediate build artefact
+
+A compact H3 index drives this. To rebuild it:
 
 ```bash
 pip install -r requirements-build.txt          # provides osmium (pyosmium) + h3
@@ -119,4 +125,4 @@ scripts/update_pois.sh                          # download latest US extract, bu
 python scripts/osm_poi_builder.py Temp/us-260608.osm.pbf
 ```
 
-The builder filters a Geofabrik US extract down to named POIs of the indexed types, drops closed and junk entries, and keeps only the ones in dark (Bortle ≤ 4) areas so the index stays small. Source data is © OpenStreetMap contributors, licensed **ODbL**. Keep that attribution visible wherever the data shows up. Format and rules: [docs/OSM_POI_INDEX.md](OSM_POI_INDEX.md).
+The builder filters a Geofabrik extract down to named POIs of the indexed types, drops closed and junk entries, and keeps only the ones in dark (Bortle ≤ 4) areas so the index stays small. Source data is © OpenStreetMap contributors, licensed **ODbL**. Keep that attribution visible wherever the data shows up. Format and rules: [docs/OSM_POI_INDEX.md](OSM_POI_INDEX.md).
