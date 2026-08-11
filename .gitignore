@@ -61,6 +61,9 @@ cache/*
 # Precomputed light-dome H3 index (CONUS, res 6). IS the committed runtime index;
 # the API/worker bundles COPY it. Built by scripts/build_lightdome_index.py.
 !cache/lightdome_h3.npz
+!cache/osm_pois_eu.npz
+!cache/osm_pois_eu+us.npz
+!cache/lightdome_h3_eu+us.npz
 
 # AWS CDK infrastructure build artefacts (added ahead of M4)
 cdk.out/

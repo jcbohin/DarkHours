@@ -1785,12 +1785,14 @@ def _padus_h3_lookup(
 
 
 def _poi_h3_path() -> "Path | None":
-    """Resolve the OSM POI index (.npz) path: env override → repo layout → Lambda layout."""
+    """Resolve the OSM POI index (.npz) path: env override → merged → US-only → Lambda."""
     env_override = os.environ.get("PYNIGHTSKY_POI_H3_PATH")
     if env_override:
         p = Path(env_override)
         return p if p.exists() else None
     for candidate in (
+        Path(__file__).parent.parent / "cache" / "osm_pois_eu+us.npz",
+        Path("/app/cache") / "osm_pois_eu+us.npz",
         Path(__file__).parent.parent / "cache" / _POI_H3_FILENAME,
         Path("/app/cache") / _POI_H3_FILENAME,
     ):
@@ -1959,7 +1961,7 @@ def _poi_reverse_name(lat: float, lon: float) -> "str | None":
     by a crafted URL. A POI on PAD-US-blacklisted (military/tribal/restricted) land is
     discarded, matching _offline_tier_name's rule for surfaced results.
     """
-    if not _is_in_us(lat, lon):
+    if not _is_in_poi_coverage(lat, lon):
         return None
     poi_index = _load_poi_h3_index()
     if poi_index is None:
@@ -2017,6 +2019,15 @@ def _is_good_padus_name(unit_nm: "str | None") -> bool:
 def _is_in_us(lat: float, lon: float) -> bool:
     """Return True if (lat, lon) falls within the US bounding box (incl. AK, HI)."""
     return (18.0 <= lat <= 72.0) and (-180.0 <= lon <= -66.0)
+
+def _is_in_europe(lat: float, lon: float) -> bool:
+    """Return True if (lat, lon) falls within the European coverage zone."""
+    return 35.0 <= lat <= 60.0 and -10.0 <= lon <= 25.0
+
+
+def _is_in_poi_coverage(lat: float, lon: float) -> bool:
+    """Return True if (lat, lon) is within US or European POI coverage."""
+    return _is_in_poi_coverage(lat, lon) or _is_in_europe(lat, lon)
 
 
 def _dark_threshold(origin_bortle: int) -> int:
@@ -2393,7 +2404,7 @@ def find_nearby(lat: float, lon: float, radius_miles:int) -> dict | None:
         # falls on a dark pixel the extractor returns POIs (reachable, pre-named) instead of
         # raw wilderness pixels — see _extract_dark_sky_candidates / _extract_poi_candidates.
         with prof.phase("poi index load"):
-            _poi_index = _load_poi_h3_index() if _is_in_us(lat, lon) else None
+            _poi_index = _load_poi_h3_index() if _is_in_poi_coverage(lat, lon) else None
 
         # ── Shared array pre-computation ──────────────────────────────────────
         # Meshgrid, land mask, and VIIRS→SQM are each needed by both
@@ -2564,7 +2575,7 @@ def find_nearby(lat: float, lon: float, radius_miles:int) -> dict | None:
     # Candidates are already land-filtered by _extract_dark_sky_candidates(_glm.is_land()),
     # so the PAD-US check here is the first spatial tier, not a water filter.
     with prof.phase("padus index load"):
-        _padus_index = _load_padus_h3_index() if _is_in_us(lat, lon) else None
+        _padus_index = _load_padus_h3_index() if _is_in_poi_coverage(lat, lon) else None
 
     # Fetch Overpass natural areas in background while dome naming runs.
     # One network call covers the entire search radius; all cluster matching

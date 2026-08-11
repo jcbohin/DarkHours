@@ -494,6 +494,8 @@ def _lightdome_h3_path() -> "Path | None":
         p = Path(env_override)
         return p if p.exists() else None
     for candidate in (
+        Path(__file__).parent.parent / "cache" / "lightdome_h3_eu+us.npz",
+        Path("/app/cache") / "lightdome_h3_eu+us.npz",
         Path(__file__).parent.parent / "cache" / _LIGHTDOME_H3_FILENAME,
         Path("/app/cache") / _LIGHTDOME_H3_FILENAME,
     ):
