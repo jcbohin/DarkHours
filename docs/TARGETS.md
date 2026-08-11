@@ -49,6 +49,17 @@ Fixed positions on the celestial sphere. RA/Dec are static — look them up once
 }
 ```
 
+## Observation Modes
+
+Each target entry may specify per-mode behaviour via the `cutoffs` field, mapping an observation mode to custom contrast and Δμ thresholds:
+
+- `astrophotography` — default mode. Contrast SB ≥ 5 mag, no extra Δμ clip.
+- `telescope` — contrast SB ≥ 3 mag, Δμ ≤ 0.50.
+- `binoculars` — contrast SB ≥ 1 mag, Δμ ≤ 1.50.
+- `naked_eye` — contrast SB ≥ 0 mag, no lunar Δμ clip.
+
+The engine picks the most restrictive mode that still satisfies the current conditions and applies the associated thresholds when computing target visibility.
+
 ---
 
 ### `planet`

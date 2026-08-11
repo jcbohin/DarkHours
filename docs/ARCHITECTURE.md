@@ -11,7 +11,7 @@ All the outside I/O runs through three narrow interfaces in `ports.py`. That cov
 | `darkhours/predictor.py` | Assembles `NightReport` from every data source |
 | `darkhours/scoring.py` | Night and weather score math |
 | `darkhours/sky_events.py` | Sun and moon events, dark intervals, moon phase |
-| `darkhours/moonlight.py` | Scattered-moonlight model. K&S (1991) times Winkler (2022) hybrid with live AOD |
+| `darkhours/moonlight.py` | Scattered-moonlight model. K&S (1991) times Winkler (2022) hybrid with live AOD, plus per-mode contrast thresholds for visual/binocular/telescope observation |
 | `darkhours/moon_events.py` | Lunar distance, eclipse detection, supermoon and micromoon |
 | `darkhours/milky_way.py` | Galactic coordinate helpers, Milky Way arch synthesis |
 | `darkhours/targets.py` | Visible targets engine. K&S interference, photo window clipping |
