@@ -286,16 +286,16 @@ def test_moon_no_washout_crescent_exempt():
     assert "moon_washout" not in w.blockers
 
 
-def test_moon_no_washout_wide_separation():
-    """Bright moon (90%) but 120° separation; effective radius = 40.5° < 120° → no washout."""
+def test_moon_washout_wide_separation_ks():
+    """K&S model: 90% illumination at 120° sep still washes out (whole-sky brightening)."""
     w = _make_window(moon_sep=120.0, moon_alt=45.0)
     t = _make_target(w)
     _run(t, illumination=90.0)
-    assert "moon_washout" not in w.blockers
+    assert "moon_washout" in w.blockers
 
 
 def test_moon_washout_inside_weighted_radius():
-    """80% moon, 30° sep; effective radius = 36° > 30° → washout."""
+    """80% moon, 30° sep — K&S model triggers washout (tight separation)."""
     w = _make_window(moon_sep=30.0, moon_alt=30.0)
     t = _make_target(w)
     _run(t, illumination=80.0)

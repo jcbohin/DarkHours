@@ -225,3 +225,41 @@ class TestWeightedWeatherScore:
         # (7×3 + 3×1) / 4 = 6.0 — verify it's a float, not None
         assert isinstance(score, float)
         assert score == round(score, 1)
+
+
+# ---------------------------------------------------------------------------
+# bortle_score_from_sqm
+# ---------------------------------------------------------------------------
+
+
+class TestBortleScoreFromSqm:
+    def test_dark_site_gives_high_score(self):
+        """SQM 22.0 (Bortle 1) → score 10.0."""
+        from darkhours.scoring import bortle_score_from_sqm
+        assert bortle_score_from_sqm(22.0) == 10.0
+
+    def test_suburban_gives_mid_score(self):
+        """SQM 19.0 → 4.0."""
+        from darkhours.scoring import bortle_score_from_sqm
+        score = bortle_score_from_sqm(19.0)
+        assert 3.5 <= score <= 4.5
+
+    def test_urban_gives_low_score(self):
+        """SQM 17.0 (Bortle 9) → 0.0."""
+        from darkhours.scoring import bortle_score_from_sqm
+        score = bortle_score_from_sqm(17.0)
+        assert score <= 1.0
+
+    def test_none_returns_none(self):
+        from darkhours.scoring import bortle_score_from_sqm
+        assert bortle_score_from_sqm(None) is None
+
+    def test_below_17_clamps_to_zero(self):
+        """SQM below 17 clamps to 0."""
+        from darkhours.scoring import bortle_score_from_sqm
+        assert bortle_score_from_sqm(16.0) == 0.0
+
+    def test_above_22_clamps_to_ten(self):
+        """SQM above 22 clamps to 10."""
+        from darkhours.scoring import bortle_score_from_sqm
+        assert bortle_score_from_sqm(22.5) == 10.0

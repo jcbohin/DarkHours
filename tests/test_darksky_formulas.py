@@ -5,6 +5,10 @@ All pure math: no rasterio, no S3, no network.
 import math
 
 import pytest
+from datetime import datetime, timezone
+
+from darkhours import darksky
+from darkhours.sqm_ground import SqmReading
 
 from darkhours.darksky import (
     luminance_to_sqm,
@@ -152,3 +156,96 @@ class TestSqmToZone:
 
     def test_returns_string(self):
         assert isinstance(sqm_to_zone(20.0), str)
+
+
+# ---------------------------------------------------------------------------
+# lookup — ground-truth SQM injection
+# ---------------------------------------------------------------------------
+
+class TestLookupGroundSqm:
+    @staticmethod
+    def _reading(sqm, site_desc="field station"):
+        return SqmReading(
+            lat=44.4,
+            lon=0.7,
+            sqm=sqm,
+            datetime_utc=datetime(2025, 8, 1, 22, 0, tzinfo=timezone.utc),
+            meter_type="SQM-L",
+            zenith="Up",
+            conditions="clear",
+            site_desc=site_desc,
+            user="observer",
+        )
+
+    @staticmethod
+    def _patch_lookup(monkeypatch, radiance, luminance, reading):
+        darksky._bortle_mem_cache.clear()
+        monkeypatch.setattr(darksky.cache, "get", lambda key: None)
+        monkeypatch.setattr(darksky.cache, "set", lambda *args, **kwargs: None)
+        monkeypatch.setattr(
+            darksky,
+            "_viirs_radiance",
+            lambda lat, lon: radiance,
+        )
+        monkeypatch.setattr(
+            darksky,
+            "_falchi_luminance",
+            lambda lat, lon: luminance,
+        )
+        import darkhours.sqm_ground as sqm_ground
+        monkeypatch.setattr(
+            sqm_ground,
+            "nearest_reading",
+            lambda lat, lon: reading,
+        )
+
+    def test_ground_sqm_injected_viirs_path(self, monkeypatch):
+        self._patch_lookup(monkeypatch, radiance=1.0, luminance=0.0,
+                           reading=self._reading(21.5))
+
+        result = darksky.lookup(44.4, 0.7)
+
+        assert result["ground_sqm"] == 21.5
+        assert result["ground_source"] == "field station"
+
+    def test_ground_sqm_injected_falchi_path(self, monkeypatch):
+        self._patch_lookup(monkeypatch, radiance=0.0, luminance=1.0,
+                           reading=self._reading(21.8, "remote site"))
+
+        result = darksky.lookup(44.4, 0.7)
+
+        assert result["source"] == "Falchi 2016"
+        assert result["ground_sqm"] == 21.8
+        assert result["ground_source"] == "remote site"
+
+    def test_ground_sqm_absent_when_no_reading(self, monkeypatch):
+        self._patch_lookup(monkeypatch, radiance=1.0, luminance=0.0,
+                           reading=None)
+
+        result = darksky.lookup(44.4, 0.7)
+
+        assert "ground_sqm" not in result
+        assert "ground_source" not in result
+
+    def test_ground_sqm_cache_hit_skips_recomputation(self, monkeypatch):
+        reading = self._reading(21.5)
+        calls = []
+        self._patch_lookup(monkeypatch, radiance=1.0, luminance=0.0,
+                           reading=reading)
+        import darkhours.sqm_ground as sqm_ground
+        monkeypatch.setattr(
+            sqm_ground,
+            "nearest_reading",
+            lambda lat, lon: calls.append((lat, lon)) or reading,
+        )
+
+        first = darksky.lookup(44.4, 0.7)
+        monkeypatch.setattr(
+            sqm_ground,
+            "nearest_reading",
+            lambda lat, lon: pytest.fail("nearest_reading called on cache hit"),
+        )
+        second = darksky.lookup(44.4, 0.7)
+
+        assert first == second
+        assert calls == [(44.4, 0.7)]

@@ -5,6 +5,7 @@ _merge_air_quality(). All pure logic: no network, no ephemeris.
 from datetime import datetime, timedelta, timezone
 
 import pytest
+import darkhours.weather as weather
 
 from darkhours.weather import (
     WeatherPoint,
@@ -12,6 +13,7 @@ from darkhours.weather import (
     _merge_air_quality,
     _parse_open_meteo_hourly,
     rate_conditions,
+    forecast,
 )
 
 
@@ -37,6 +39,7 @@ def _wp(**kwargs) -> WeatherPoint:
         cloud_cover_high_pct=None,
         visibility_m=None,
         wind_gust_ms=None,
+        wind_300hPa_ms=None,
     )
     defaults.update(kwargs)
     return WeatherPoint(**defaults)
@@ -509,6 +512,44 @@ class TestMerge7Timer:
 
 
 # ---------------------------------------------------------------------------
+# Wind-proxy seeing fallback (_merge_7timer)
+# ---------------------------------------------------------------------------
+
+
+class TestWindProxySeeing:
+    def test_wind_proxy_active_without_7timer(self):
+        """20 m/s @ 300 hPa → seeing proxy = 1.0" (20 × 0.05)."""
+        p = _wp(time=_t(2), wind_300hPa_ms=20.0)
+        merged = _merge_7timer([p], [])
+        assert merged[0].seeing_arcsec == 1.0
+
+    def test_wind_proxy_clamps_low(self):
+        """5 m/s gives min floor at 0.4 arcsec."""
+        p = _wp(time=_t(2), wind_300hPa_ms=5.0)
+        merged = _merge_7timer([p], [])
+        assert merged[0].seeing_arcsec == 0.4
+
+    def test_wind_proxy_clamps_high(self):
+        """100 m/s gives max ceiling at 4.0 arcsec."""
+        p = _wp(time=_t(2), wind_300hPa_ms=100.0)
+        merged = _merge_7timer([p], [])
+        assert merged[0].seeing_arcsec == 4.0
+
+    def test_wind_proxy_skipped_when_none(self):
+        """wind_300hPa_ms=None → seeing stays None."""
+        p = _wp(time=_t(2), wind_300hPa_ms=None)
+        merged = _merge_7timer([p], [])
+        assert merged[0].seeing_arcsec is None
+
+    def test_wind_proxy_does_not_override_7timer(self):
+        """7Timer seeing takes priority over wind proxy."""
+        p = _wp(time=_t(2), wind_300hPa_ms=20.0, seeing_arcsec=None)
+        s = _wp(time=_t(2), seeing_arcsec=1.5)
+        merged = _merge_7timer([p], [s])
+        assert merged[0].seeing_arcsec == 1.5  # 7Timer value, not wind proxy
+
+
+# ---------------------------------------------------------------------------
 # _merge_air_quality — pm2_5/aerosol_optical_depth blend, 90-minute tolerance
 # ---------------------------------------------------------------------------
 
@@ -531,3 +572,52 @@ class TestMergeAirQuality:
         merged = _merge_air_quality([p], aq)
         assert merged[0].pm2_5 is None
         assert merged[0].aerosol_optical_depth is None
+
+
+# ---------------------------------------------------------------------------
+# forecast — source labels for seeing provenance
+# ---------------------------------------------------------------------------
+
+class TestForecastSourceLabel:
+    @staticmethod
+    def _patch_providers(monkeypatch, seven_points, wind_300hPa_ms):
+        monkeypatch.setattr(weather, "_provider", None)
+        monkeypatch.setattr(
+            weather.OpenMeteoProvider,
+            "forecast",
+            lambda self, lat, lon: [_wp(wind_300hPa_ms=wind_300hPa_ms)],
+        )
+        monkeypatch.setattr(
+            weather.SevenTimerProvider,
+            "forecast",
+            lambda self, lat, lon: seven_points,
+        )
+        monkeypatch.setattr(weather, "_fetch_air_quality", lambda lat, lon: [])
+
+    def test_source_7timer_when_available(self, monkeypatch):
+        self._patch_providers(
+            monkeypatch,
+            [_wp(seeing_arcsec=1.2, transparency="Good")],
+            wind_300hPa_ms=20.0,
+        )
+
+        points, source, _ = forecast(44.4, 0.7)
+
+        assert source == "Open-Meteo + 7Timer"
+        assert points[0].seeing_arcsec == pytest.approx(1.2)
+
+    def test_source_wind_proxy_when_no_7timer(self, monkeypatch):
+        self._patch_providers(monkeypatch, [], wind_300hPa_ms=20.0)
+
+        points, source, _ = forecast(44.4, 0.7)
+
+        assert source == "Open-Meteo (wind-proxy seeing)"
+        assert points[0].seeing_arcsec == pytest.approx(1.0)
+
+    def test_source_plain_when_no_seeing(self, monkeypatch):
+        self._patch_providers(monkeypatch, [], wind_300hPa_ms=None)
+
+        points, source, _ = forecast(44.4, 0.7)
+
+        assert source == "Open-Meteo"
+        assert points[0].seeing_arcsec is None

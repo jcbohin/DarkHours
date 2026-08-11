@@ -12,6 +12,7 @@ import pytest
 
 import darkhours.predictor as predictor
 from darkhours.moonlight import ks_moon_credit
+from darkhours.scoring import bortle_score_from_sqm
 
 _BORTLE_INFO = {
     "sqm": 21.5, "bortle_class": 3, "bortle_desc": "Rural",
@@ -157,3 +158,55 @@ def test_default_use_cycle_window_false_still_calls_sky_events(monkeypatch):
     )
 
     assert called["sky_events"] is True
+
+
+def _patch_cycle_window(monkeypatch):
+    target = date(2026, 7, 15)
+    sunset = datetime(2026, 7, 15, 20, 0, tzinfo=timezone.utc)
+    sunrise = sunset + timedelta(hours=8)
+    tonight = _tonight_record(sunset, sunrise, dark_hours=4.0)
+    monkeypatch.setattr(
+        predictor.se,
+        "lunar_cycle_dark_analysis",
+        lambda lat, lon, d, tz: {
+            "tonight_hours": 4.0,
+            "mean_hours": 4.0,
+            "stdev_hours": 0.0,
+            "score": 8.0,
+            "tonight": tonight,
+        },
+    )
+    return target
+
+
+def test_bortle_score_uses_ground_sqm_when_present(monkeypatch):
+    info = dict(_BORTLE_INFO, ground_sqm=18.5)
+    monkeypatch.setattr(predictor._ds, "lookup", lambda lat, lon: info)
+    target = _patch_cycle_window(monkeypatch)
+
+    report = predictor.assemble_night(
+        40.0,
+        -105.0,
+        target,
+        ZoneInfo("America/Denver"),
+        fetch_weather=False,
+        use_cycle_window=True,
+    )
+
+    assert report.score_components["bortle"] == bortle_score_from_sqm(18.5)
+    assert report.score_components["bortle"] != bortle_score_from_sqm(21.5)
+
+
+def test_bortle_score_falls_back_to_sqm(monkeypatch):
+    target = _patch_cycle_window(monkeypatch)
+
+    report = predictor.assemble_night(
+        40.0,
+        -105.0,
+        target,
+        ZoneInfo("America/Denver"),
+        fetch_weather=False,
+        use_cycle_window=True,
+    )
+
+    assert report.score_components["bortle"] == bortle_score_from_sqm(21.5)
